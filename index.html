@@ -1,1 +1,245 @@
-<h1>PR Mortar Calculator</h1>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#11161a">
+<title>PR Artillery Assistant</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#11161a;--pn:#1a2127;--ln:#2c3640;--tx:#e8edf1;--mu:#8d9aa6;--ac:#e0b43c;--a:#3b82f6;--b:#ef4444}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font:14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif}
+#app{display:flex;flex-direction:column;height:100%;padding-top:env(safe-area-inset-top)}
+header{display:flex;gap:6px;padding:6px 8px;background:var(--pn);border-bottom:1px solid var(--ln)}
+select,input,button,textarea{font:inherit;color:inherit;background:#0d1114;border:1px solid var(--ln);border-radius:6px;padding:7px 9px}
+button{cursor:pointer}
+button.on{background:var(--ac);border-color:var(--ac);color:#1a1405;font-weight:600}
+#mapa{flex:1;min-width:0}
+#wrap{position:relative;flex:1;min-height:0}
+#map,#grid{position:absolute;inset:0}
+#map{background:#0b0e10}
+#grid{z-index:500;pointer-events:none;width:100%;height:100%}
+#panel{background:var(--pn);border-top:1px solid var(--ln);padding:8px 8px calc(8px + env(safe-area-inset-bottom));max-height:48vh;overflow:auto}
+#res{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px 12px;margin:8px 0}
+#res small{display:block;color:var(--mu);font-size:12px}
+#res b{font-size:18px}
+.alt{display:flex;gap:6px}.alt label{flex:1;color:var(--mu);font-size:12px}.alt input{width:100%}
+details{margin-top:6px}summary{cursor:pointer;color:var(--mu)}
+.cfg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}.cfg label{font-size:12px;color:var(--mu)}
+.cfg .w{grid-column:1/-1}textarea{width:100%;height:80px}
+.cfg input[type=color]{width:100%;height:36px;padding:2px}.cfg input[type=checkbox]{width:auto;margin-right:6px}
+.pino{border-radius:50%;border:2px solid #fff;color:#fff;font-weight:700;text-align:center;line-height:24px}
+.pino.a{background:var(--a)}.pino.b{background:var(--b)}
+#aviso{position:absolute;left:8px;right:8px;top:8px;z-index:1000;background:#3a2a0b;border:1px solid var(--ac);border-radius:6px;padding:6px 10px;display:none}
+.leaflet-control-attribution{font-size:10px}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <select id="mapa" aria-label="Map"></select>
+    <button id="ba" class="on">A mortar</button>
+    <button id="bb">B target</button>
+    <button id="lim" title="Clear points">✕</button>
+  </header>
+  <div id="wrap"><div id="map"></div><canvas id="grid"></canvas><div id="aviso"></div></div>
+  <div id="panel">
+    <div id="status" style="color:var(--mu)"></div>
+    <div class="alt">
+      <label>Altitude A (m)<input id="za" inputmode="decimal"></label>
+      <label>Altitude B (m)<input id="zb" inputmode="decimal"></label>
+    </div>
+    <div id="res"></div>
+    <details><summary>Settings</summary>
+      <div class="cfg">
+        <label class="w"><input type="checkbox" id="sg">Show grid</label>
+        <label>Grid color<input type="color" id="scolor"></label>
+        <label class="w"><input type="checkbox" id="sr">Show mortar min/max range around A</label>
+        <label>Max range (m)<input id="rmax" inputmode="decimal"></label>
+        <label>Elevation at max range (mils)<input id="elow" inputmode="decimal"></label>
+        <label>Min range (m)<input id="rmin" inputmode="decimal"></label>
+        <label>Elevation at min range (mils)<input id="ehigh" inputmode="decimal"></label>
+        <button class="w" id="rst">Reset mortar values</button>
+      </div></details>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ---- endereços ----
+const DADOS="https://firebrl.github.io/prbf2-map-data/maps/";            // <Key>/heightdata.con e heightmapprimary.raw
+const TILES="https://mapgallery.realitymod.org/images/maps/";             // <nome>/tiles/{z}/{x}/{y}.jpg
+const LEVELS="https://mapgallery.realitymod.org/json/levels.json";
+// Lista de reserva (usada se o gallery não permitir ler o levels.json de outro site): Nome|Key|Tamanho
+const PADRAO="Adak - BETA|adak|4;Al Basrah|albasrah_2|2;Asad Khal|asad_khal|1;Ascheberg|ascheberg|4;Assault on Grozny|assault_on_grozny|2;Assault on Mestia|assault_on_mestia|1;Bamyan|bamyan|4;Battle of Debrecen|battle_of_debrecen|2;Battle of Ia Drang|battle_of_ia_drang|2;Battle of Kerch|battle_of_kerch|4;Beirut|beirut|2;Belyaevo|belyaevo|4;Black Gold|black_gold|4;Brecourt Assault|brecourt_assault|2;Burning Sands|burning_sands|4;Carentan|carentan|2;Charlies Point|charlies_point|2;Donbas|donbas|2;Dovre|dovre|2;Dovre Winter|dovre_winter|2;Dragon Fly|dragon_fly|2;Fallujah West|fallujah_west|1;Fields of Kassel|fields_of_kassel|4;Fools Road|fools_road|2;Gaza|gaza_2|1;Goose Green|goose_green|2;Grostok|grostok|1;Hades Peak|hades_peak|4;Hill 488|hill_488|1;Icebreaker|icebreaker|4;Iron Ridge|iron_ridge|2;Kafr Halab|kafar_halab|2;Karbala|karbala|2;Kashan Desert|kashan_desert|4;Khamisiyah|khamisiyah|4;Kokan|kokan|2;Korbach Offensive - BETA|korbach_offensive|4;Korengal Valley|korengal|1;Kozelsk|kozelsk|2;Krivaja Valley|krivaja_valley|2;Kunar Province - BETA|kunar_province|4;Lashkar Valley|lashkar_valley|2;Masirah|masirah|4;Merville|merville|1;Musa Qala - BETA|musa_qala|2;Muttrah City|muttrah_city_2|2;Nuijamaa|nuijamaa|2;Omaha Beach|omaha_beach|2;Operation Barracuda|op_barracuda|2;Operation Bobcat|operation_bobcat|4;Operation Brunswick|operation_brunswick|2;Operation Falcon|operation_falcon|2;Operation Marlin|operation_marlin|2;Operation Soul Rebel|operation_soul_rebel|4;Operation Thunder - BETA|operation_thunder|4;Outpost|outpost|2;Pavlovsk Bay|pavlovsk_bay|4;Ramiel|ramiel|2;Ras el Masri|ras_el_masri_2|2;Reichswald|reichswald|1;Road to Damascus - BETA|road_to_damascus|4;Route E-106|route|2;Rzhev|rzhev|2;Saaremaa|saaremaa|4;Sahel|sahel|2;Sbeneh Outskirts|sbeneh_outskirts|2;Shahadah|shahadah|2;Shijia Valley|shijiavalley|4;Silent Eagle|silent_eagle|4;Stalingrad|stalingrad|2;Stalingrad Summer|stalingrad_summer|2;Tad Sae Offensive|tad_sae|1;Talbisah|talbisah|2;The Falklands|the_falklands|8;Ulyanovsk|ulyanovsk|2;Vadso City|vadso_city|4;Vung Ro|vung_ro|4;Wanda Shan|wanda_shan|4;Xiangshan|xiangshan|4;Yamalia|yamalia|4;Zakho - BETA|zakho|2";
+
+const $=s=>document.querySelector(s);
+const MPP=1,MIL=Math.PI/3200; // 1 px = 1 m; 6400 mils = 360°
+const CFG0={grid:true,cor:"#e0b43c",alc:true,rmax:1500,elow:801,rmin:80,ehigh:1574,ultimo:"ascheberg"};
+let cfg={...CFG0};
+try{cfg={...CFG0,...JSON.parse(localStorage.getItem("pr-cfg")||"{}")}}catch(e){}
+const salvar=()=>{try{localStorage.setItem("pr-cfg",JSON.stringify(cfg))}catch(e){}};
+
+let map,bnd,S,zN,H=null,pts={},mk={},linha=null,rl=null,sel="a",ov={a:false,b:false},tileErr=0;
+
+function aviso(t){const a=$("#aviso");a.textContent=t;a.style.display=t?"block":"none"}
+
+// ---- alturas (heightdata.con + heightmapprimary.raw) ----
+function lerCon(t){
+  const bl=[];let a=null;
+  for(const l of t.split(/\r?\n/)){
+    const p=l.trim().split(/\s+/),c=(p[0]||"").toLowerCase();
+    if(c==="heightmapcluster.addheightmap"){a={x:+p[2],y:+p[3]};bl.push(a)}
+    else if(a&&c==="heightmap.setsize")a.n=+p[1];
+    else if(a&&c==="heightmap.setscale"){const s=p[1].split("/").map(Number);a.mpa=s[0];a.k=s[1]}
+    else if(a&&c==="heightmap.loadheightdata")a.f=p[1];
+  }
+  return bl.find(b=>b.x===0&&b.y===0&&/heightmapprimary/i.test(b.f||""))||bl.find(b=>b.x===0&&b.y===0)||{};
+}
+async function carregarAlturas(key){
+  try{
+    const [t,b]=await Promise.all([
+      fetch(DADOS+key+"/heightdata.con").then(r=>{if(!r.ok)throw 0;return r.text()}),
+      fetch(DADOS+key+"/heightmapprimary.raw").then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()})]);
+    const c=lerCon(t),n=c.n||Math.round(Math.sqrt(b.byteLength/2));
+    if(!c.mpa||!c.k||b.byteLength!==n*n*2)throw 0;
+    const dv=new DataView(b),d=new Uint16Array(n*n);
+    for(let i=0;i<d.length;i++)d[i]=dv.getUint16(i*2,true);
+    return{n,mpa:c.mpa,k:c.k,d};
+  }catch(e){return null}
+}
+function altitude(m){ // m = {x: leste, y: norte} em metros a partir do centro do mapa
+  if(!H)return null;
+  const c=(H.n-1)/2,col=c+m.x/H.mpa,row=c+m.y/H.mpa;
+  if(col<0||row<0||col>H.n-1||row>H.n-1)return null;
+  const x=Math.floor(Math.min(col,H.n-2)),y=Math.floor(Math.min(row,H.n-2)),fx=col-x,fy=row-y;
+  const v=(i,j)=>H.d[(y+j)*H.n+x+i];
+  return((v(0,0)*(1-fx)+v(1,0)*fx)*(1-fy)+(v(0,1)*(1-fx)+v(1,1)*fx)*fy)*H.k;
+}
+// ---- coordenadas e grid ----
+const px=ll=>map.project(ll,zN);
+const metros=ll=>{const p=px(ll);return{x:(p.x-S/2)*MPP,y:(S/2-p.y)*MPP}};
+function gridRef(ll){
+  const p=px(ll),pad=6.125/256*S,st=18.75/256*S,x=p.x-pad,y=p.y-pad;
+  if(x<0||y<0||x>=13*st||y>=13*st)return"—";
+  const sx=Math.min(2,Math.floor(x%st/(st/3))),sy=Math.min(2,Math.floor(y%st/(st/3)));
+  return String.fromCharCode(65+Math.floor(x/st))+(Math.floor(y/st)+1)+"-"+(7+sx-3*sy);
+}
+function rgba(h,a){const n=parseInt(h.slice(1),16);return`rgba(${n>>16&255},${n>>8&255},${n&255},${a})`}
+function desenhaGrid(){
+  const c=$("#grid"),r=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+  c.width=w*r;c.height=h*r;if(!map)return;
+  const g=c.getContext("2d");g.scale(r,r);
+  const esc=Math.pow(2,map.getZoom()-zN),o=map.latLngToContainerPoint(map.unproject([0,0],zN));
+  const pad=6.125/256*S,st=18.75/256*S,sb=st/3,X=x=>o.x+x*esc,Y=y=>o.y+y*esc,fim=pad+13*st;
+  if(cfg.grid){
+    const linhas=(passo,n,cor,lw,pula)=>{g.strokeStyle=cor;g.lineWidth=lw;g.beginPath();
+      for(let i=0;i<=n;i++){if(pula&&i%3===0)continue;const v=pad+i*passo;
+        g.moveTo(X(v),Y(pad));g.lineTo(X(v),Y(fim));g.moveTo(X(pad),Y(v));g.lineTo(X(fim),Y(v))}g.stroke()};
+    if(sb*esc>=14)linhas(sb,39,rgba(cfg.cor,.35),1,true);
+    linhas(st,13,rgba(cfg.cor,.85),1.5,false);
+    g.textAlign="center";g.textBaseline="middle";
+    const vis=(x,y)=>x>-40&&y>-40&&x<w+40&&y<h+40;
+    if(sb*esc>=34){g.fillStyle="rgba(255,255,255,.7)";g.font="12px system-ui";
+      for(let i=0;i<13;i++)for(let j=0;j<13;j++)for(let a=0;a<3;a++)for(let b=0;b<3;b++){
+        const x=X(pad+i*st+(a+.5)*sb),y=Y(pad+j*st+(b+.5)*sb);if(vis(x,y))g.fillText(7+a-3*b,x,y)}}
+    if(st*esc>=48){g.fillStyle=rgba(cfg.cor,.95);g.font="bold "+Math.min(26,st*esc/4)+"px system-ui";
+      for(let i=0;i<13;i++)for(let j=0;j<13;j++){
+        const x=X(pad+(i+.5)*st),y=Y(pad+(j+.5)*st);if(vis(x,y)&&sb*esc<34)g.fillText(String.fromCharCode(65+i)+(j+1),x,y)}}
+  }
+  if(cfg.alc&&pts.a){
+    const p=map.latLngToContainerPoint(pts.a);g.lineWidth=2;g.setLineDash([8,6]);g.font="12px system-ui";g.textAlign="center";
+    for(const[m,cor]of[[cfg.rmax,"#ef4444"],[cfg.rmin,"#f59e0b"]]){const rr=m/MPP*esc;
+      g.strokeStyle=cor;g.fillStyle=cor;g.beginPath();g.arc(p.x,p.y,rr,0,6.2832);g.stroke();g.fillText(m+" m",p.x,p.y-rr-6)}
+    g.setLineDash([]);
+  }
+}
+
+// ---- pontos e cálculo ----
+function marcador(k){
+  if(mk[k]){mk[k].setLatLng(pts[k]);return}
+  mk[k]=L.marker(pts[k],{draggable:true,icon:L.divIcon({className:"pino "+k,html:k.toUpperCase(),iconSize:[28,28]})}).addTo(map);
+  mk[k].on("drag",e=>{pts[k]=e.target.getLatLng();ov[k]=false;atualiza()});
+}
+function colocar(k,ll){pts[k]=ll;ov[k]=false;marcador(k);if(k==="a"&&!pts.b)escolher("b");atualiza()}
+function escolher(k){sel=k;$("#ba").classList.toggle("on",k==="a");$("#bb").classList.toggle("on",k==="b")}
+function num(el){const v=parseFloat(String(el.value).replace(",","."));return isNaN(v)?null:v}
+// Trajetória sem arrasto, calibrada pelo alcance máximo (v²/g); usa o ângulo alto e corrige pelo desnível.
+function elevacao(d,dz){
+  if(d<cfg.rmin)return{erro:"Too close (min "+cfg.rmin+" m)"};
+  if(d>cfg.rmax)return{erro:"Too far (max "+cfg.rmax+" m)"};
+  const s=Math.sin(2*cfg.elow*MIL);if(!(s>0))return{erro:"Check mortar settings"};
+  const R=cfg.rmax/s,a=d*d/(2*R),D=d*d-4*a*(a+dz),t=D<0?-1:R*(d+Math.sqrt(D))/(d*d);
+  if(!(t>0))return{erro:"Out of range"};
+  const m=Math.atan(t)/MIL;
+  if(m<cfg.elow-.5)return{erro:"Too far for this height difference"};
+  if(m>cfg.ehigh+.5)return{erro:"Too close for this height difference"};
+  return{mils:m};
+}
+function atualiza(){
+  for(const k of["a","b"]){const el=$("#z"+k);
+    if(pts[k]&&!ov[k]){const z=altitude(metros(pts[k]));el.value=z==null?"":z.toFixed(1)}}
+  if(linha){map.removeLayer(linha);linha=null}
+  desenhaGrid();
+  const out=$("#res");
+  if(!pts.a||!pts.b){out.innerHTML='<span style="color:var(--mu)">Tap the map to place the mortar (A), then the target (B). Drag the pins to adjust.</span>';return}
+  linha=L.polyline([pts.a,pts.b],{color:"#ff5252",weight:3}).addTo(map);
+  const A=metros(pts.a),B=metros(pts.b),dx=B.x-A.x,dy=B.y-A.y,d=Math.hypot(dx,dy);
+  const az=(Math.atan2(dx,dy)*180/Math.PI+360)%360,za=num($("#za")),zb=num($("#zb")),dz=za==null||zb==null?null:zb-za;
+  const e=elevacao(d,dz||0),c=(t,v)=>`<div><small>${t}</small><b>${v}</b></div>`;
+  out.innerHTML=c("Bearing",az.toFixed(1)+"°")+
+    c("Elevation",e.mils==null?`<span style="font-size:14px;color:#f59e0b">${e.erro}</span>`:Math.round(e.mils)+" mils")+
+    c("Elevation angle",e.mils==null?"—":(e.mils*360/6400).toFixed(1)+"°")+c("Distance",Math.round(d)+" m")+
+    c("Height difference",dz==null?"enter altitudes":(dz>=0?"+":"")+dz.toFixed(1)+" m")+c("Grid A / B",gridRef(pts.a)+" / "+gridRef(pts.b));
+}
+
+// ---- mapa ----
+async function abrir(m){
+  cfg.ultimo=m.Key;salvar();aviso("");tileErr=0;
+  if(map)map.remove();
+  pts={};mk={};linha=null;rl=null;ov={a:false,b:false};$("#za").value=$("#zb").value="";
+  S=1024*m.Size;zN=Math.log2(S)-8;
+  map=L.map("map",{crs:L.CRS.Simple,minZoom:0,maxZoom:zN+3,zoomSnap:.25,zoomAnimation:false,zoomControl:false});
+  L.control.zoom({position:"topright"}).addTo(map);
+  bnd=L.latLngBounds(map.unproject([0,S],zN),map.unproject([S,0],zN));
+  const pasta=m.Name.replace(/\s|_/g,"").toLowerCase();
+  L.tileLayer(TILES+pasta+"/tiles/{z}/{x}/{y}.jpg",{maxNativeZoom:zN,maxZoom:zN+3,bounds:bnd,noWrap:true,
+    attribution:"Mapas: PR Map Gallery / Project Reality"}).addTo(map)
+    .on("tileerror",()=>{if(++tileErr===6)aviso("Couldn't load the map tiles from PR Map Gallery. Check your connection.")});
+  map.setMaxBounds(bnd.pad(.3));map.fitBounds(bnd);
+  map.on("click",e=>colocar(sel,e.latlng));
+  map.on("move zoom resize",desenhaGrid);desenhaGrid();
+  $("#status").textContent="Loading terrain heights…";atualiza();
+  const h=await carregarAlturas(m.Key);
+  if($("#mapa").selectedOptions[0]?.dataset.key!==m.Key)return; // trocou de mapa no meio
+  H=h;
+  $("#status").textContent=H?"Terrain heights loaded: altitudes fill in automatically."
+    :"No terrain data for this map yet: enter the altitudes manually.";
+  atualiza();
+}
+
+// ---- inicialização ----
+async function iniciar(){
+  let l=null;
+  try{const r=await fetch(LEVELS);if(r.ok)l=await r.json()}catch(e){}
+  if(!Array.isArray(l))l=PADRAO.split(";").map(s=>{const[n,k,z]=s.split("|");return{Name:n,Key:k,Size:+z}});
+  l=l.filter(m=>[1,2,4,8].includes(m.Size)).sort((a,b)=>a.Name.localeCompare(b.Name));
+  const s=$("#mapa");
+  l.forEach((m,i)=>{const o=new Option(m.Name.trim()+" ("+m.Size+" km)",i);o.dataset.key=m.Key;s.add(o)});
+  s.onchange=()=>abrir(l[s.value]);
+  const i=l.findIndex(m=>m.Key===cfg.ultimo);s.value=i<0?0:i;abrir(l[s.value]);
+}
+$("#ba").onclick=()=>escolher("a");$("#bb").onclick=()=>escolher("b");
+$("#lim").onclick=()=>{for(const k of["a","b"]){if(mk[k])map.removeLayer(mk[k]);delete mk[k];delete pts[k];ov[k]=false;$("#z"+k).value=""}escolher("a");atualiza()};
+for(const k of["a","b"])$("#z"+k).oninput=()=>{ov[k]=true;atualiza()};
+const CAMPOS={sg:["grid","b"],scolor:["cor","s"],sr:["alc","b"],rmax:["rmax","n"],elow:["elow","n"],rmin:["rmin","n"],ehigh:["ehigh","n"]};
+function pintarCfg(){for(const[id,[k,t]]of Object.entries(CAMPOS)){const e=$("#"+id);if(t==="b")e.checked=cfg[k];else e.value=cfg[k]}}
+for(const[id,[k,t]]of Object.entries(CAMPOS)){const e=$("#"+id);
+  e.oninput=e.onchange=()=>{cfg[k]=t==="b"?e.checked:t==="n"?(parseFloat(String(e.value).replace(",","."))||CFG0[k]):e.value;salvar();atualiza()}}
+$("#rst").onclick=()=>{for(const k of["rmax","elow","rmin","ehigh"])cfg[k]=CFG0[k];salvar();pintarCfg();atualiza()};
+pintarCfg();
+new ResizeObserver(()=>{if(map){map.invalidateSize();desenhaGrid()}}).observe($("#wrap"));
+iniciar();
+</script>
+</body>
+</html>
