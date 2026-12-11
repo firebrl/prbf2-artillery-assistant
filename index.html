@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#11161a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="PR Artillery">
 <title>PR Artillery Assistant</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
@@ -29,7 +33,8 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--mu)}
 .cfg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}.cfg label{font-size:12px;color:var(--mu)}
 .cfg .w{grid-column:1/-1}textarea{width:100%;height:80px}
 .cfg input[type=color]{width:100%;height:36px;padding:2px}.cfg input[type=checkbox]{width:auto;margin-right:6px}
-.pino{border-radius:50%;border:2px solid #fff;color:#fff;font-weight:700;text-align:center;line-height:24px}
+header button{display:flex;align-items:center}.lbl{display:none}@media(min-width:560px){.lbl{display:inline;margin-left:6px}}
+.pino{display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid #fff;color:#fff;font-weight:700;text-align:center;line-height:24px}
 .pino.a{background:var(--a)}.pino.b{background:var(--b)}
 #aviso{position:absolute;left:8px;right:8px;top:8px;z-index:1000;background:#3a2a0b;border:1px solid var(--ac);border-radius:6px;padding:6px 10px;display:none}
 .leaflet-control-attribution{font-size:10px}
@@ -39,23 +44,25 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--mu)}
 <div id="app">
   <header>
     <select id="mapa" aria-label="Map"></select>
-    <button id="ba" class="on">A mortar</button>
-    <button id="bb">B target</button>
+    <button id="ba" class="on" title="Place the mortar" aria-label="Place the mortar"></button>
+    <button id="bb" title="Place the target" aria-label="Place the target"></button>
     <button id="lim" title="Clear points">✕</button>
   </header>
   <div id="wrap"><div id="map"></div><canvas id="grid"></canvas><div id="aviso"></div></div>
   <div id="panel">
     <div id="status" style="color:var(--mu)"></div>
     <div class="alt">
-      <label>Altitude A (m)<input id="za" inputmode="decimal"></label>
-      <label>Altitude B (m)<input id="zb" inputmode="decimal"></label>
+      <label>Mortar altitude (m)<input id="za" inputmode="decimal"></label>
+      <label>Target altitude (m)<input id="zb" inputmode="decimal"></label>
     </div>
     <div id="res"></div>
     <details><summary>Settings</summary>
       <div class="cfg">
+        <button class="w" id="inst" hidden>Install app</button>
         <label class="w"><input type="checkbox" id="sg">Show grid</label>
         <label>Grid color<input type="color" id="scolor"></label>
-        <label class="w"><input type="checkbox" id="sr">Show mortar min/max range around A</label>
+        <label class="w"><input type="checkbox" id="sr">Show mortar min/max range (level ground)</label>
+        <label class="w"><input type="checkbox" id="srel">Show terrain relief</label>
         <label>Max range (m)<input id="rmax" inputmode="decimal"></label>
         <label>Elevation at max range (mils)<input id="elow" inputmode="decimal"></label>
         <label>Min range (m)<input id="rmin" inputmode="decimal"></label>
@@ -66,16 +73,16 @@ details{margin-top:6px}summary{cursor:pointer;color:var(--mu)}
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
-// ---- endereços ----
-const DADOS="https://firebrl.github.io/prbf2-map-data/maps/";            // <Key>/heightdata.con e heightmapprimary.raw
-const TILES="https://mapgallery.realitymod.org/images/maps/";             // <nome>/tiles/{z}/{x}/{y}.jpg
+const DADOS="https://firebrl.github.io/prbf2-map-data/maps/";
+const TILES="https://mapgallery.realitymod.org/images/maps/";
 const LEVELS="https://mapgallery.realitymod.org/json/levels.json";
-// Lista de reserva (usada se o gallery não permitir ler o levels.json de outro site): Nome|Key|Tamanho
 const PADRAO="Adak - BETA|adak|4;Al Basrah|albasrah_2|2;Asad Khal|asad_khal|1;Ascheberg|ascheberg|4;Assault on Grozny|assault_on_grozny|2;Assault on Mestia|assault_on_mestia|1;Bamyan|bamyan|4;Battle of Debrecen|battle_of_debrecen|2;Battle of Ia Drang|battle_of_ia_drang|2;Battle of Kerch|battle_of_kerch|4;Beirut|beirut|2;Belyaevo|belyaevo|4;Black Gold|black_gold|4;Brecourt Assault|brecourt_assault|2;Burning Sands|burning_sands|4;Carentan|carentan|2;Charlies Point|charlies_point|2;Donbas|donbas|2;Dovre|dovre|2;Dovre Winter|dovre_winter|2;Dragon Fly|dragon_fly|2;Fallujah West|fallujah_west|1;Fields of Kassel|fields_of_kassel|4;Fools Road|fools_road|2;Gaza|gaza_2|1;Goose Green|goose_green|2;Grostok|grostok|1;Hades Peak|hades_peak|4;Hill 488|hill_488|1;Icebreaker|icebreaker|4;Iron Ridge|iron_ridge|2;Kafr Halab|kafar_halab|2;Karbala|karbala|2;Kashan Desert|kashan_desert|4;Khamisiyah|khamisiyah|4;Kokan|kokan|2;Korbach Offensive - BETA|korbach_offensive|4;Korengal Valley|korengal|1;Kozelsk|kozelsk|2;Krivaja Valley|krivaja_valley|2;Kunar Province - BETA|kunar_province|4;Lashkar Valley|lashkar_valley|2;Masirah|masirah|4;Merville|merville|1;Musa Qala - BETA|musa_qala|2;Muttrah City|muttrah_city_2|2;Nuijamaa|nuijamaa|2;Omaha Beach|omaha_beach|2;Operation Barracuda|op_barracuda|2;Operation Bobcat|operation_bobcat|4;Operation Brunswick|operation_brunswick|2;Operation Falcon|operation_falcon|2;Operation Marlin|operation_marlin|2;Operation Soul Rebel|operation_soul_rebel|4;Operation Thunder - BETA|operation_thunder|4;Outpost|outpost|2;Pavlovsk Bay|pavlovsk_bay|4;Ramiel|ramiel|2;Ras el Masri|ras_el_masri_2|2;Reichswald|reichswald|1;Road to Damascus - BETA|road_to_damascus|4;Route E-106|route|2;Rzhev|rzhev|2;Saaremaa|saaremaa|4;Sahel|sahel|2;Sbeneh Outskirts|sbeneh_outskirts|2;Shahadah|shahadah|2;Shijia Valley|shijiavalley|4;Silent Eagle|silent_eagle|4;Stalingrad|stalingrad|2;Stalingrad Summer|stalingrad_summer|2;Tad Sae Offensive|tad_sae|1;Talbisah|talbisah|2;The Falklands|the_falklands|8;Ulyanovsk|ulyanovsk|2;Vadso City|vadso_city|4;Vung Ro|vung_ro|4;Wanda Shan|wanda_shan|4;Xiangshan|xiangshan|4;Yamalia|yamalia|4;Zakho - BETA|zakho|2";
 
 const $=s=>document.querySelector(s);
-const MPP=1,MIL=Math.PI/3200; // 1 px = 1 m; 6400 mils = 360°
-const CFG0={grid:true,cor:"#e0b43c",alc:true,rmax:1500,elow:801,rmin:80,ehigh:1574,ultimo:"ascheberg"};
+const MPP=1,MIL=Math.PI/3200;
+const IC={a:'<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" stroke="currentColor" stroke-linecap="round"><rect x="9.5" y="2" width="4.5" height="14" rx="1" transform="rotate(22 12 17)" stroke="none"/><path d="M7 21h12M10 17l-3 4M14 17l3 4" fill="none" stroke-width="1.8"/></svg>',
+ b:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>'};
+const CFG0={grid:true,rel:false,cor:"#e0b43c",alc:true,rmax:1500,elow:801,rmin:80,ehigh:1574,ultimo:"ascheberg"};
 let cfg={...CFG0};
 try{cfg={...CFG0,...JSON.parse(localStorage.getItem("pr-cfg")||"{}")}}catch(e){}
 const salvar=()=>{try{localStorage.setItem("pr-cfg",JSON.stringify(cfg))}catch(e){}};
@@ -83,8 +90,6 @@ const salvar=()=>{try{localStorage.setItem("pr-cfg",JSON.stringify(cfg))}catch(e
 let map,bnd,S,zN,H=null,pts={},mk={},linha=null,rl=null,sel="a",ov={a:false,b:false},tileErr=0;
 
 function aviso(t){const a=$("#aviso");a.textContent=t;a.style.display=t?"block":"none"}
-
-// ---- alturas (heightdata.con + heightmapprimary.raw) ----
 function lerCon(t){
   const bl=[];let a=null;
   for(const l of t.split(/\r?\n/)){
@@ -108,7 +113,7 @@ async function carregarAlturas(key){
     return{n,mpa:c.mpa,k:c.k,d};
   }catch(e){return null}
 }
-function altitude(m){ // m = {x: leste, y: norte} em metros a partir do centro do mapa
+function altitude(m){
   if(!H)return null;
   const c=(H.n-1)/2,col=c+m.x/H.mpa,row=c+m.y/H.mpa;
   if(col<0||row<0||col>H.n-1||row>H.n-1)return null;
@@ -116,7 +121,17 @@ function altitude(m){ // m = {x: leste, y: norte} em metros a partir do centro d
   const v=(i,j)=>H.d[(y+j)*H.n+x+i];
   return((v(0,0)*(1-fx)+v(1,0)*fx)*(1-fy)+(v(0,1)*(1-fx)+v(1,1)*fx)*fy)*H.k;
 }
-// ---- coordenadas e grid ----
+function relevo(){
+  if(rl){map.removeLayer(rl);rl=null}
+  if(!cfg.rel||!H)return;
+  const n=H.n,c=document.createElement("canvas");c.width=c.height=n;
+  const g=c.getContext("2d"),im=g.createImageData(n,n);let mn=65535,mx=0;
+  for(const v of H.d){if(v<mn)mn=v;if(v>mx)mx=v}
+  for(let r=0;r<n;r++){const rs=n-1-r;
+    for(let q=0;q<n;q++){const v=(H.d[rs*n+q]-mn)*255/(mx-mn||1),i=(r*n+q)*4;im.data[i]=im.data[i+1]=im.data[i+2]=v;im.data[i+3]=255}}
+  g.putImageData(im,0,0);
+  rl=L.imageOverlay(c.toDataURL(),bnd,{opacity:.55}).addTo(map);
+}
 const px=ll=>map.project(ll,zN);
 const metros=ll=>{const p=px(ll);return{x:(p.x-S/2)*MPP,y:(S/2-p.y)*MPP}};
 function gridRef(ll){
@@ -154,26 +169,22 @@ function desenhaGrid(){
     g.setLineDash([]);
   }
 }
-
-// ---- pontos e cálculo ----
 function marcador(k){
   if(mk[k]){mk[k].setLatLng(pts[k]);return}
-  mk[k]=L.marker(pts[k],{draggable:true,icon:L.divIcon({className:"pino "+k,html:k.toUpperCase(),iconSize:[28,28]})}).addTo(map);
+  mk[k]=L.marker(pts[k],{draggable:true,icon:L.divIcon({className:"pino "+k,html:IC[k],iconSize:[32,32]})}).addTo(map);
   mk[k].on("drag",e=>{pts[k]=e.target.getLatLng();ov[k]=false;atualiza()});
 }
 function colocar(k,ll){pts[k]=ll;ov[k]=false;marcador(k);if(k==="a"&&!pts.b)escolher("b");atualiza()}
 function escolher(k){sel=k;$("#ba").classList.toggle("on",k==="a");$("#bb").classList.toggle("on",k==="b")}
 function num(el){const v=parseFloat(String(el.value).replace(",","."));return isNaN(v)?null:v}
-// Trajetória sem arrasto, calibrada pelo alcance máximo (v²/g); usa o ângulo alto e corrige pelo desnível.
 function elevacao(d,dz){
-  if(d<cfg.rmin)return{erro:"Too close (min "+cfg.rmin+" m)"};
-  if(d>cfg.rmax)return{erro:"Too far (max "+cfg.rmax+" m)"};
+  if(d<1)return{erro:"Out of range: too close"};
   const s=Math.sin(2*cfg.elow*MIL);if(!(s>0))return{erro:"Check mortar settings"};
   const R=cfg.rmax/s,a=d*d/(2*R),D=d*d-4*a*(a+dz),t=D<0?-1:R*(d+Math.sqrt(D))/(d*d);
   if(!(t>0))return{erro:"Out of range"};
   const m=Math.atan(t)/MIL;
-  if(m<cfg.elow-.5)return{erro:"Too far for this height difference"};
-  if(m>cfg.ehigh+.5)return{erro:"Too close for this height difference"};
+  if(m<cfg.elow-.5)return{erro:"Out of range: too far"};
+  if(m>cfg.ehigh+.5)return{erro:"Out of range: too close"};
   return{mils:m};
 }
 function atualiza(){
@@ -182,7 +193,7 @@ function atualiza(){
   if(linha){map.removeLayer(linha);linha=null}
   desenhaGrid();
   const out=$("#res");
-  if(!pts.a||!pts.b){out.innerHTML='<span style="color:var(--mu)">Tap the map to place the mortar (A), then the target (B). Drag the pins to adjust.</span>';return}
+  if(!pts.a||!pts.b){out.innerHTML='<span style="color:var(--mu)">Tap the map to place the mortar, then the target. Drag the pins to adjust.</span>';return}
   linha=L.polyline([pts.a,pts.b],{color:"#ff5252",weight:3}).addTo(map);
   const A=metros(pts.a),B=metros(pts.b),dx=B.x-A.x,dy=B.y-A.y,d=Math.hypot(dx,dy);
   const az=(Math.atan2(dx,dy)*180/Math.PI+360)%360,za=num($("#za")),zb=num($("#zb")),dz=za==null||zb==null?null:zb-za;
@@ -190,7 +201,7 @@ function atualiza(){
   out.innerHTML=c("Bearing",az.toFixed(1)+"°")+
     c("Elevation",e.mils==null?`<span style="font-size:14px;color:#f59e0b">${e.erro}</span>`:Math.round(e.mils)+" mils")+
     c("Elevation angle",e.mils==null?"—":(e.mils*360/6400).toFixed(1)+"°")+c("Distance",Math.round(d)+" m")+
-    c("Height difference",dz==null?"enter altitudes":(dz>=0?"+":"")+dz.toFixed(1)+" m")+c("Grid A / B",gridRef(pts.a)+" / "+gridRef(pts.b));
+    c("Height difference",dz==null?"enter altitudes":(dz>=0?"+":"")+dz.toFixed(1)+" m")+c("Grid (mortar / target)",gridRef(pts.a)+" / "+gridRef(pts.b));
 }
 
 // ---- mapa ----
@@ -211,14 +222,12 @@ async function abrir(m){
   map.on("move zoom resize",desenhaGrid);desenhaGrid();
   $("#status").textContent="Loading terrain heights…";atualiza();
   const h=await carregarAlturas(m.Key);
-  if($("#mapa").selectedOptions[0]?.dataset.key!==m.Key)return; // trocou de mapa no meio
+  if($("#mapa").selectedOptions[0]?.dataset.key!==m.Key)return;
   H=h;
   $("#status").textContent=H?"Terrain heights loaded: altitudes fill in automatically."
     :"No terrain data for this map yet: enter the altitudes manually.";
-  atualiza();
+  relevo();atualiza();
 }
-
-// ---- inicialização ----
 async function iniciar(){
   let l=null;
   try{const r=await fetch(LEVELS);if(r.ok)l=await r.json()}catch(e){}
@@ -229,16 +238,22 @@ async function iniciar(){
   s.onchange=()=>abrir(l[s.value]);
   const i=l.findIndex(m=>m.Key===cfg.ultimo);s.value=i<0?0:i;abrir(l[s.value]);
 }
+$("#ba").innerHTML=IC.a+'<span class="lbl">Mortar</span>';$("#bb").innerHTML=IC.b+'<span class="lbl">Target</span>';
 $("#ba").onclick=()=>escolher("a");$("#bb").onclick=()=>escolher("b");
 $("#lim").onclick=()=>{for(const k of["a","b"]){if(mk[k])map.removeLayer(mk[k]);delete mk[k];delete pts[k];ov[k]=false;$("#z"+k).value=""}escolher("a");atualiza()};
 for(const k of["a","b"])$("#z"+k).oninput=()=>{ov[k]=true;atualiza()};
-const CAMPOS={sg:["grid","b"],scolor:["cor","s"],sr:["alc","b"],rmax:["rmax","n"],elow:["elow","n"],rmin:["rmin","n"],ehigh:["ehigh","n"]};
+const CAMPOS={sg:["grid","b"],scolor:["cor","s"],sr:["alc","b"],srel:["rel","b"],rmax:["rmax","n"],elow:["elow","n"],rmin:["rmin","n"],ehigh:["ehigh","n"]};
 function pintarCfg(){for(const[id,[k,t]]of Object.entries(CAMPOS)){const e=$("#"+id);if(t==="b")e.checked=cfg[k];else e.value=cfg[k]}}
 for(const[id,[k,t]]of Object.entries(CAMPOS)){const e=$("#"+id);
-  e.oninput=e.onchange=()=>{cfg[k]=t==="b"?e.checked:t==="n"?(parseFloat(String(e.value).replace(",","."))||CFG0[k]):e.value;salvar();atualiza()}}
+  e.oninput=e.onchange=()=>{cfg[k]=t==="b"?e.checked:t==="n"?(parseFloat(String(e.value).replace(",","."))||CFG0[k]):e.value;salvar();if(k==="rel")relevo();atualiza()}}
 $("#rst").onclick=()=>{for(const k of["rmax","elow","rmin","ehigh"])cfg[k]=CFG0[k];salvar();pintarCfg();atualiza()};
 pintarCfg();
 new ResizeObserver(()=>{if(map){map.invalidateSize();desenhaGrid()}}).observe($("#wrap"));
+let evInst=null;
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();evInst=e;$("#inst").hidden=false});
+$("#inst").onclick=async()=>{if(!evInst)return;evInst.prompt();await evInst.userChoice;evInst=null;$("#inst").hidden=true};
+addEventListener("appinstalled",()=>{$("#inst").hidden=true});
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 iniciar();
 </script>
 </body>
